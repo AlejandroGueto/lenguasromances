@@ -57,6 +57,25 @@
         }
         .map-layer-btn:hover { background-color: #f8fafc; transform: scale(1.05); }
     </style>
+    <style>
+        :is(a[href],button,input,textarea,select,summary,[tabindex],[role="button"]):focus-visible {
+            outline: 3px solid #0e7490 !important;
+            outline-offset: 3px;
+            box-shadow: 0 0 0 3px #fff !important;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: .01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: .01ms !important;
+                scroll-behavior: auto !important;
+            }
+        }
+        @supports (height: 100dvh) {
+            .h-screen { height: 100dvh; }
+            .min-h-screen { min-height: 100dvh; }
+        }
+    </style>
 </head>
 <body class="bg-slate-50 text-slate-800 h-screen w-screen flex flex-col md:flex-row">
 
@@ -119,7 +138,7 @@
                 <h3 id="quiz-question" class="font-bold text-slate-800 text-lg mb-4">¿Pregunta?</h3>
                 
                 <div id="quiz-options" class="space-y-3 mb-6"></div>
-                <div id="quiz-feedback" class="hidden p-4 rounded-lg mb-4 text-sm"></div>
+                <div id="quiz-feedback" role="status" class="hidden p-4 rounded-lg mb-4 text-sm"></div>
 
                 <div class="mt-auto">
                     <button id="quiz-next-btn" onclick="nextQuestion()" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-semibold py-3 px-4 rounded-lg shadow transition-colors hidden">
@@ -389,6 +408,7 @@
         };
 
         function initApp() {
+            if (window.L) {
             map = L.map('map', { zoomControl: false }).setView([42, 10], 5);
             L.control.zoom({ position: 'topright' }).addTo(map);
 
@@ -399,9 +419,15 @@
                 minZoom: 3
             }).addTo(map);
 
+            } else {
+                const aviso = document.getElementById('map');
+                aviso.textContent = 'El mapa no ha podido cargarse. Puedes explorar las fichas y contestar el cuestionario usando las listas.';
+                aviso.classList.add('p-6', 'text-slate-700');
+            }
             const sidebarList = document.getElementById('panel-explore');
 
             languagesData.forEach(branch => {
+                if (map) {
                 const circle = L.circle(branch.center, {
                     color: branch.color,
                     fillColor: branch.color,
@@ -418,6 +444,7 @@
                 circle.on('click', () => handleMapClick(branch.id));
                 circles[branch.id] = circle;
 
+                }
                 const item = document.createElement('div');
                 item.className = `branch-card p-4 bg-white border border-slate-100 rounded-xl shadow-sm cursor-pointer border-l-4`;
                 item.style.borderLeftColor = 'transparent';
@@ -429,6 +456,14 @@
                     </div>
                     <p class="text-xs text-slate-500 line-clamp-2">${branch.description}</p>
                 `;
+                item.setAttribute('role','button');
+                item.tabIndex = 0;
+                item.addEventListener('keydown', event => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        item.click();
+                    }
+                });
                 item.addEventListener('click', () => {
                     if(currentMode === 'explore') selectBranch(branch.id);
                 });
@@ -436,10 +471,11 @@
             });
             
             renderCognates('agua');
-            if (window.innerWidth <= 768) map.setView([40, 5], 4);
+            if (window.innerWidth <= 768) map?.setView([40, 5], 4);
         }
 
         function changeMapStyle(style) {
+            if (!map) return;
             map.removeLayer(mapLayer);
             mapLayer = L.tileLayer(tileLayers[style], {
                 attribution: style === 'satellite' ? '&copy; Esri' : '&copy; OpenStreetMap & CARTO',
@@ -479,6 +515,7 @@
         }
 
         function setMode(mode) {
+            if (currentMode === mode) return;
             currentMode = mode;
             isWaitingForMapClick = false;
             
@@ -526,11 +563,11 @@
                 activeCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             }
 
-            map.flyTo(branch.center, 6, { animate: true, duration: 1.5 });
+            map?.flyTo(branch.center, 6, { animate: true, duration: 1.5 });
 
             Object.values(circles).forEach(c => c.setStyle({ fillOpacity: 0.1, weight: 1 }));
-            circles[id].setStyle({ fillOpacity: 0.6, weight: 3 });
-            circles[id].bringToFront();
+            circles[id]?.setStyle({ fillOpacity: 0.6, weight: 3 });
+            circles[id]?.bringToFront();
 
             document.getElementById('info-title').innerText = branch.name;
             document.getElementById('info-curiosity').innerText = `💡 ${branch.curiosity}`;
@@ -558,11 +595,12 @@
                 el.style.borderLeftColor = 'transparent';
             });
             if (currentMode === 'explore') {
-                if (window.innerWidth > 768) map.flyTo([42, 10], 5, { duration: 1.5 });
-                else map.flyTo([40, 5], 4, { duration: 1.5 });
+                if (window.innerWidth > 768) map?.flyTo([42, 10], 5, { duration: 1.5 });
+                else map?.flyTo([40, 5], 4, { duration: 1.5 });
             }
         }
 
+        let respondida = false;
         function startQuiz() {
             currentQuestionIndex = 0;
             score = 0;
@@ -570,13 +608,14 @@
             document.getElementById('quiz-results').classList.add('hidden');
             document.getElementById('quiz-active').classList.remove('hidden');
             
-            if (window.innerWidth > 768) map.flyTo([42, 10], 5, { duration: 1 });
-            else map.flyTo([40, 5], 4, { duration: 1 });
+            if (window.innerWidth > 768) map?.flyTo([42, 10], 5, { duration: 1 });
+            else map?.flyTo([40, 5], 4, { duration: 1 });
 
             loadQuestion();
         }
 
         function loadQuestion() {
+            respondida = false;
             const q = exercisesData[currentQuestionIndex];
             document.getElementById('quiz-progress').innerText = `Pregunta ${currentQuestionIndex + 1} / ${exercisesData.length}`;
             document.getElementById('quiz-score').innerText = `Aciertos: ${score}`;
@@ -606,15 +645,29 @@
                 isWaitingForMapClick = true;
                 document.getElementById('quiz-map-indicator').classList.remove('hidden');
                 document.getElementById('quiz-map-indicator').innerText = "Haz clic en la región correcta del mapa 🌍";
-                optionsContainer.innerHTML = '<div class="text-center p-6 border-2 border-dashed border-rose-300 rounded-xl bg-rose-50 text-rose-700 font-medium animate-pulse">👆 Interactúa con el mapa a tu derecha (o abajo) para responder.</div>';
-                
-                Object.values(circles).forEach(c => {
-                    c.setStyle({ className: 'cursor-pointer hover:fill-rose-500' });
-                });
+                const label = document.createElement('label');
+                label.textContent = map ? 'Selecciona la región en el mapa o en esta lista.' : 'Selecciona la región en la lista.';
+                const select = document.createElement('select');
+                select.className = 'w-full p-3 border rounded-lg bg-white text-slate-800 my-3';
+                select.add(new Option('Elige una región…', ''));
+                languagesData.forEach(branch => select.add(new Option(branch.name, branch.id)));
+                const confirm = document.createElement('button');
+                confirm.className = 'quiz-option w-full p-3 font-semibold rounded-lg disabled:opacity-50';
+                confirm.textContent = 'Comprobar región';
+                confirm.disabled = true;
+                select.onchange = () => { confirm.disabled = !select.value; };
+                confirm.onclick = () => {
+                    const branch = languagesData.find(b => String(b.id) === select.value);
+                    if (branch) checkMapAnswer(branch.id);
+                };
+                label.appendChild(select);
+                optionsContainer.append(label, confirm);
             }
         }
 
         function checkMultipleChoice(selectedIndex, buttonElement) {
+            if (respondida || buttonElement.disabled) return;
+            respondida = true;
             const q = exercisesData[currentQuestionIndex];
             const buttons = document.querySelectorAll('.quiz-option');
             buttons.forEach(btn => btn.disabled = true);
@@ -634,6 +687,8 @@
         }
 
         function checkMapAnswer(branchId) {
+            if (respondida || !isWaitingForMapClick || !languagesData.some(b => b.id === branchId)) return;
+            respondida = true;
             const q = exercisesData[currentQuestionIndex];
             isWaitingForMapClick = false;
             document.getElementById('quiz-map-indicator').classList.add('hidden');
@@ -641,15 +696,15 @@
             const isCorrect = branchId === q.targetId;
             
             Object.values(circles).forEach(c => c.setStyle({ fillOpacity: 0.1 }));
-            circles[branchId].setStyle({ fillOpacity: 0.8, weight: 4, color: isCorrect ? '#22c55e' : '#ef4444' });
+            circles[branchId]?.setStyle({ fillOpacity: 0.8, weight: 4, color: isCorrect ? '#22c55e' : '#ef4444' });
             
             if (isCorrect) {
                 score++;
                 showFeedback(true, q.explanation);
             } else {
                 showFeedback(false, `No es correcto. Esa es la región de las lenguas ${languagesData.find(b=>b.id===branchId).name}. ` + q.explanation);
-                circles[q.targetId].setStyle({ fillOpacity: 0.8, weight: 4, color: '#22c55e' });
-                map.flyTo(languagesData.find(b=>b.id===q.targetId).center, 6, { duration: 1 });
+                circles[q.targetId]?.setStyle({ fillOpacity: 0.8, weight: 4, color: '#22c55e' });
+                map?.flyTo(languagesData.find(b=>b.id===q.targetId).center, 6, { duration: 1 });
             }
 
             document.getElementById('quiz-score').innerText = `Aciertos: ${score}`;
@@ -670,8 +725,10 @@
         }
 
         function nextQuestion() {
+            if (!respondida) return;
+            respondida = false;
             languagesData.forEach(branch => {
-                circles[branch.id].setStyle({ color: branch.color, fillColor: branch.color, fillOpacity: 0.35, weight: 2 });
+                circles[branch.id]?.setStyle({ color: branch.color, fillColor: branch.color, fillOpacity: 0.35, weight: 2 });
             });
 
             currentQuestionIndex++;
@@ -686,7 +743,7 @@
             document.getElementById('quiz-active').classList.add('hidden');
             document.getElementById('quiz-results').classList.remove('hidden');
             document.getElementById('final-score').innerText = `${score} de ${exercisesData.length}`;
-            if (window.innerWidth > 768) map.flyTo([42, 10], 5);
+            if (window.innerWidth > 768) map?.flyTo([42, 10], 5);
         }
 
         window.onload = initApp;
